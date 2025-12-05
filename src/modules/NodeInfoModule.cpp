@@ -89,6 +89,12 @@ void NodeInfoModule::sendOurNodeInfo(NodeNum dest, bool wantReplies, uint8_t cha
 
 meshtastic_MeshPacket *NodeInfoModule::allocReply()
 {
+    // BALLOON_MODE: Don't respond to nodeinfo requests to minimize mesh impact
+#ifdef BALLOON_MODE
+    LOG_DEBUG("Skip NodeInfo reply (BALLOON_MODE)");
+    ignoreRequest = true;
+    return NULL;
+#else
     if (!airTime->isTxAllowedChannelUtil(false)) {
         ignoreRequest = true; // Mark it as ignored for MeshModule
         LOG_DEBUG("Skip send NodeInfo > 40%% ch. util");
@@ -123,6 +129,7 @@ meshtastic_MeshPacket *NodeInfoModule::allocReply()
         lastSentToMesh = millis();
         return allocDataProtobuf(u);
     }
+#endif
 }
 
 NodeInfoModule::NodeInfoModule()
@@ -140,9 +147,15 @@ int32_t NodeInfoModule::runOnce()
     bool requestReplies = currentGeneration != radioGeneration;
     currentGeneration = radioGeneration;
 
+    // BALLOON_MODE: Bypass air utilization check to ensure nodeinfo broadcasts are sent regardless of channel congestion
+#ifdef BALLOON_MODE
+    LOG_INFO("Send our nodeinfo to mesh (wantReplies=%d) (BALLOON_MODE)", requestReplies);
+    sendOurNodeInfo(NODENUM_BROADCAST, requestReplies);
+#else
     if (airTime->isTxAllowedAirUtil() && config.device.role != meshtastic_Config_DeviceConfig_Role_CLIENT_HIDDEN) {
         LOG_INFO("Send our nodeinfo to mesh (wantReplies=%d)", requestReplies);
         sendOurNodeInfo(NODENUM_BROADCAST, requestReplies); // Send our info (don't request replies)
     }
+#endif
     return Default::getConfiguredOrDefaultMs(config.device.node_info_broadcast_secs, default_node_info_broadcast_secs);
 }

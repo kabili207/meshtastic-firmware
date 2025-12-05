@@ -90,7 +90,10 @@ int MeshService::handleFromRadio(const meshtastic_MeshPacket *mp)
         mp->decoded.portnum == meshtastic_PortNum_TELEMETRY_APP && mp->decoded.request_id > 0) {
         LOG_DEBUG("Received telemetry response. Skip sending our NodeInfo");
         //  ignore our request for its NodeInfo
-    } else if (mp->which_payload_variant == meshtastic_MeshPacket_decoded_tag && !nodeDB->getMeshNode(mp->from)->has_user &&
+    }
+    // BALLOON_MODE: Don't request nodeinfo from unknown nodes to minimize mesh impact while flying over
+#ifndef BALLOON_MODE
+    else if (mp->which_payload_variant == meshtastic_MeshPacket_decoded_tag && !nodeDB->getMeshNode(mp->from)->has_user &&
                nodeInfoModule && !isPreferredRebroadcaster && !nodeDB->isFull()) {
         if (airTime->isTxAllowedChannelUtil(true)) {
             // Hops used by the request. If somebody in between running modified firmware modified it, ignore it
@@ -107,6 +110,7 @@ int MeshService::handleFromRadio(const meshtastic_MeshPacket *mp)
             LOG_DEBUG("Skip sending NodeInfo > 25%% ch. util");
         }
     }
+#endif
 
     printPacket("Forwarding to phone", mp);
     sendToPhone(packetPool.allocCopy(*mp));

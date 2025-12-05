@@ -277,6 +277,12 @@ meshtastic_MeshPacket *PositionModule::allocPositionPacket()
 
 meshtastic_MeshPacket *PositionModule::allocReply()
 {
+    // BALLOON_MODE: Don't respond to position requests to minimize mesh impact
+#ifdef BALLOON_MODE
+    LOG_DEBUG("Skip Position reply (BALLOON_MODE)");
+    ignoreRequest = true;
+    return nullptr;
+#else
     if (config.device.role != meshtastic_Config_DeviceConfig_Role_LOST_AND_FOUND && lastSentReply &&
         Throttle::isWithinTimespanMs(lastSentReply, 3 * 60 * 1000)) {
         LOG_DEBUG("Skip Position reply since we sent a reply <3min ago");
@@ -289,6 +295,7 @@ meshtastic_MeshPacket *PositionModule::allocReply()
         lastSentReply = millis(); // Track when we sent this reply
     }
     return reply;
+#endif
 }
 
 meshtastic_MeshPacket *PositionModule::allocAtakPli()
@@ -362,11 +369,16 @@ void PositionModule::sendOurPosition(NodeNum dest, bool wantReplies, uint8_t cha
 
     p->to = dest;
     p->decoded.want_response = config.device.role == meshtastic_Config_DeviceConfig_Role_TRACKER ? false : wantReplies;
+#ifdef BALLOON_MODE
+    // BALLOON_MODE: Always use RELIABLE priority to ensure position packets get retried
+    p->priority = meshtastic_MeshPacket_Priority_RELIABLE;
+#else
     if (config.device.role == meshtastic_Config_DeviceConfig_Role_TRACKER ||
         config.device.role == meshtastic_Config_DeviceConfig_Role_TAK_TRACKER)
         p->priority = meshtastic_MeshPacket_Priority_RELIABLE;
     else
         p->priority = meshtastic_MeshPacket_Priority_BACKGROUND;
+#endif
     prevPacketId = p->id;
 
     if (channel > 0)
@@ -411,10 +423,13 @@ int32_t PositionModule::runOnce()
                                                                   default_broadcast_interval_secs, numOnlineNodes);
     uint32_t msSinceLastSend = now - lastGpsSend;
     // Only send packets if the channel util. is less than 25% utilized or we're a tracker with less than 40% utilized.
+    // BALLOON_MODE: Bypass channel utilization limits to ensure position broadcasts are sent regardless of channel congestion
+#ifndef BALLOON_MODE
     if (!airTime->isTxAllowedChannelUtil(config.device.role != meshtastic_Config_DeviceConfig_Role_TRACKER &&
                                          config.device.role != meshtastic_Config_DeviceConfig_Role_TAK_TRACKER)) {
         return RUNONCE_INTERVAL;
     }
+#endif
 
     if (lastGpsSend == 0 || msSinceLastSend >= intervalMs) {
         if (nodeDB->hasValidPosition(node)) {
